@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>CrowdGuard — Live Overlay Console</title>
+<style>
+  :root{
+    --bg: #0b0e11;
+    --panel: #12161b;
+    --panel-border: #1f2731;
+    --text: #e6ebf0;
+    --muted: #7c8a99;
+    --low: #3ecf8e;
+    --medium: #e8b84b;
+    --high: #e8493e;
+    --accent: #4ea1ff;
+    --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    min-height:100vh; padding:24px;
+  }
+  .wrap{ max-width:1180px; margin:0 auto; }
+  header{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:20px; flex-wrap:wrap; gap:8px; }
+  h1{ font-size:20px; font-weight:700; margin:0; letter-spacing:0.2px; }
+  h1 span{ color:var(--accent); }
+  .subtitle{ color:var(--muted); font-size:13px; font-family:var(--mono); }
+  .status-pill{
+    display:inline-flex; align-items:center; gap:6px; font-size:12px; font-family:var(--mono);
+    padding:4px 10px; border-radius:20px; border:1px solid var(--panel-border); color:var(--muted);
+  }
+  .dot{ width:7px; height:7px; border-radius:50%; background:var(--muted); }
+  .dot.live{ background:var(--low); box-shadow:0 0 8px var(--low); animation:pulse 1.4s infinite; }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.35;} }
+
+  .grid{ display:grid; grid-template-columns: 1.6fr 1fr; gap:18px; }
+  @media (max-width:860px){ .grid{ grid-template-columns:1fr; } }
+
+  .panel{ background:var(--panel); border:1px solid var(--panel-border); border-radius:10px; padding:16px; }
+  .panel h2{ font-size:12px; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); margin:0 0 12px 0; font-weight:600; }
+
+  .stage{ position:relative; width:100%; background:#000; border-radius:8px; overflow:hidden; aspect-ratio:16/9; }
+  video, canvas{ position:absolute; top:0; left:0; width:100%; height:100%; }
+  canvas{ pointer-events:none; }
+
+  .controls{ display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  button, .file-btn{
+    background:#1a2129; border:1px solid var(--panel-border); color:var(--text);
+    padding:8px 14px; border-radius:6px; font-size:13px; cursor:pointer; font-family:inherit;
+    transition:border-color 0.15s ease;
+  }
+  button:hover, .file-btn:hover{ border-color:var(--accent); }
+  button.primary{ background:var(--accent); border-color:var(--accent); color:#0b0e11; font-weight:600; }
+  button.primary:hover{ opacity:0.9; }
+  button:disabled{ opacity:0.4; cursor:not-allowed; }
+  input[type=file]{ display:none; }
+  input[type=text], input[type=number]{
+    background:#0b0e11; border:1px solid var(--panel-border); color:var(--text);
+    padding:8px 10px; border-radius:6px; font-size:13px; font-family:var(--mono); width:100%;
+  }
+
+  .config-row{ display:flex; flex-direction:column; gap:4px; margin-bottom:12px; }
+  .config-row label{ font-size:11px; color:var(--muted); font-family:var(--mono); }
+  .config-inline{ display:flex; gap:8px; align-items:center; }
+  .config-inline input[type=number]{ width:70px; }
+
+  .metric-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--panel-border); }
+  .metric-row:last-child{ border-bottom:none; }
+  .metric-label{ font-size:12px; color:var(--muted); }
+  .metric-value{ font-size:15px; font-weight:700; font-family:var(--mono); }
+
+  .risk-badge{ display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px; font-weight:700; font-family:var(--mono); text-transform:uppercase; }
+  .risk-low{ background:rgba(62,207,142,0.15); color:var(--low); }
+  .risk-medium{ background:rgba(232,184,75,0.15); color:var(--medium); }
+  .risk-high{ background:rgba(232,73,62,0.15); color:var(--high); }
+
+  .reasoning-box{
+    background:#0b0e11; border:1px solid var(--panel-border); border-radius:6px; padding:10px 12px;
+    font-size:13px; line-height:1.5; color:var(--text); min-height:44px; margin-top:8px;
+  }
+  .action-box{
+    background:rgba(78,161,255,0.08); border:1px solid rgba(78,161,255,0.3); border-radius:6px;
+    padding:10px 12px; font-size:13px; line-height:1.5; color:var(--accent); margin-top:8px;
+  }
+
+  .log{ max-height:180px; overflow-y:auto; font-family:var(--mono); font-size:11px; }
+  .log-entry{ display:flex; gap:8px; padding:4px 0; border-bottom:1px solid var(--panel-border); color:var(--muted); }
+  .log-entry .t{ color:var(--text); min-width:64px; }
+  .log-entry .r-low{ color:var(--low); }
+  .log-entry .r-medium{ color:var(--medium); }
+  .log-entry .r-high{ color:var(--high); }
+
+  .hint{ font-size:11px; color:var(--muted); margin-top:6px; line-height:1.5; }
+  footer{ margin-top:18px; text-align:center; color:var(--muted); font-size:11px; font-family:var(--mono); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Crowd<span>Guard</span> — Live Overlay Console</h1>
+      <div class="subtitle">Vertex AI · Gemini · AlloyDB · Cloud Run</div>
+    </div>
+    <div class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">Idle</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Video Feed</h2>
+      <div class="stage" id="stage">
+        <video id="video" muted playsinline loop></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <div class="controls">
+        <label class="file-btn">Load video<input type="file" id="fileInput" accept="video/*"></label>
+        <button id="playBtn">Play</button>
+        <button id="analyzeToggle">Start analysis</button>
+        <button id="captureOnce">Analyze single frame</button>
+      </div>
+      <div class="hint">Load a crowd video file, or point your phone camera at this screen while it plays. "Start analysis" captures a frame on the interval below and sends it for scoring.</div>
+    </div>
+
+    <div class="panel">
+      <h2>Configuration</h2>
+      <div class="config-row">
+        <label>MODE</label>
+        <div class="config-inline">
+          <button id="modeMock" style="flex:1">Demo (mock)</button>
+          <button id="modeLive" class="primary" style="flex:1">Live endpoint</button>
+        </div>
+      </div>
+      <div class="config-row" id="endpointRow" style="display:flex">
+        <label>CLOUD RUN /analyze URL</label>
+        <input type="text" id="endpointUrl" value="https://crowdguard-backend-195346897291.asia-south1.run.app/analyze">
+      </div>
+      <div class="config-row">
+        <label>ANALYSIS INTERVAL (seconds)</label>
+        <div class="config-inline"><input type="number" id="intervalSec" value="5" min="1" max="30"></div>
+      </div>
+
+      <h2 style="margin-top:18px">Live Metrics</h2>
+      <div class="metric-row"><span class="metric-label">Person count</span><span class="metric-value" id="mCount">—</span></div>
+      <div class="metric-row"><span class="metric-label">Density score</span><span class="metric-value" id="mDensity">—</span></div>
+      <div class="metric-row"><span class="metric-label">Risk level</span><span id="mRisk"><span class="risk-badge risk-low">—</span></span></div>
+      <div class="metric-row"><span class="metric-label">Last updated</span><span class="metric-value" id="mTime">—</span></div>
+
+      <div class="reasoning-box" id="reasoningBox">Reasoning will appear here once analysis starts.</div>
+      <div class="action-box" id="actionBox" style="display:none"></div>
+
+      <h2 style="margin-top:18px">Event Log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <footer>CrowdGuard Prototype — Vertex AI Gemini + Cloud Run + AlloyDB</footer>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+const stage = document.getElementById('stage');
+const fileInput = document.getElementById('fileInput');
+const playBtn = document.getElementById('playBtn');
+const analyzeToggle = document.getElementById('analyzeToggle');
+const captureOnce = document.getElementById('captureOnce');
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const modeMock = document.getElementById('modeMock');
+const modeLive = document.getElementById('modeLive');
+const endpointRow = document.getElementById('endpointRow');
+const endpointUrl = document.getElementById('endpointUrl');
+const intervalSec = document.getElementById('intervalSec');
+const logEl = document.getElementById('log');
+
+let mode = 'live';
+let analyzing = false;
+let intervalHandle = null;
+
+function resizeCanvas(){
+  const rect = stage.getBoundingClientRect();
+  canvas.width = rect.width;
+  canvas.height = rect.height;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if(!file) return;
+  video.src = URL.createObjectURL(file);
+  video.load();
+  logAdd('Loaded local video file: ' + file.name, 'low');
+});
+
+playBtn.addEventListener('click', () => {
+  if(video.paused){ video.play(); playBtn.textContent = 'Pause'; }
+  else{ video.pause(); playBtn.textContent = 'Play'; }
+});
+
+modeMock.addEventListener('click', () => setMode('mock'));
+modeLive.addEventListener('click', () => setMode('live'));
+function setMode(m){
+  mode = m;
+  modeMock.classList.toggle('primary', m==='mock');
+  modeLive.classList.toggle('primary', m==='live');
+  endpointRow.style.display = 'flex';
+  logAdd('Switched to ' + m + ' mode', 'low');
+}
+
+analyzeToggle.addEventListener('click', () => {
+  if(analyzing){ stopAnalysis(); } else { startAnalysis(); }
+});
+captureOnce.addEventListener('click', () => runAnalysisCycle());
+
+function startAnalysis(){
+  analyzing = true;
+  analyzeToggle.textContent = 'Stop analysis';
+  statusDot.classList.add('live');
+  statusText.textContent = 'Analyzing';
+  runAnalysisCycle();
+  const ms = Math.max(1, parseInt(intervalSec.value || '5', 10)) * 1000;
+  intervalHandle = setInterval(runAnalysisCycle, ms);
+}
+function stopAnalysis(){
+  analyzing = false;
+  analyzeToggle.textContent = 'Start analysis';
+  statusDot.classList.remove('live');
+  statusText.textContent = 'Idle';
+  clearInterval(intervalHandle);
+}
+
+async function runAnalysisCycle(){
+  statusText.textContent = mode === 'live' ? 'Calling endpoint…' : 'Analyzing frame…';
+  const frameDataUrl = captureFrame();
+  let result;
+  try{
+    if(mode === 'live' && endpointUrl.value.trim()){
+      result = await callLiveEndpoint(frameDataUrl);
+    } else {
+      result = await mockAnalyze();
+    }
+  } catch(err){
+    logAdd('Error: ' + err.message, 'high');
+    statusText.textContent = 'Error';
+    return;
+  }
+  renderResult(result);
+  statusText.textContent = analyzing ? 'Analyzing' : 'Idle';
+}
+
+function captureFrame(){
+  const off = document.createElement('canvas');
+  off.width = video.videoWidth || 640;
+  off.height = video.videoHeight || 360;
+  const octx = off.getContext('2d');
+  if(video.videoWidth){ octx.drawImage(video, 0, 0, off.width, off.height); }
+  return off.toDataURL('image/jpeg', 0.85);
+}
+
+async function callLiveEndpoint(frameDataUrl){
+  const base64 = frameDataUrl.split(',')[1];
+  const resp = await fetch(endpointUrl.value.trim(), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ image_base64: base64 })
+  });
+  if(!resp.ok){ throw new Error('Endpoint returned ' + resp.status); }
+  return await resp.json();
+}
+
+function mockAnalyze(){
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      const scenarios = [
+        { person_count: 42, density_score: 0.28, risk_level: 'low', reasoning: 'Crowd is evenly spread with clear movement in all zones.', recommended_action: 'No action needed. Continue routine monitoring.' },
+        { person_count: 118, density_score: 0.61, risk_level: 'medium', reasoning: 'Density rising near the central zone; inflow slightly exceeds outflow.', recommended_action: 'Alert nearest staff to monitor central zone entry point.' },
+        { person_count: 210, density_score: 0.89, risk_level: 'high', reasoning: 'Sharp density spike in zone center-right with reduced flow speed, consistent with bottleneck formation.', recommended_action: 'Open secondary exit and redirect entry gate B immediately.' }
+      ];
+      const pick = scenarios[Math.floor(Math.random()*scenarios.length)];
+      resolve(pick);
+    }, 500);
+  });
+}
+
+function renderResult(r){
+  document.getElementById('mCount').textContent = r.person_count ?? '—';
+  document.getElementById('mDensity').textContent = r.density_score != null ? r.density_score.toFixed(2) : '—';
+  const riskEl = document.getElementById('mRisk');
+  const risk = (r.risk_level || 'low').toLowerCase();
+  riskEl.innerHTML = '<span class="risk-badge risk-' + risk + '">' + risk + '</span>';
+  document.getElementById('mTime').textContent = new Date().toLocaleTimeString();
+  document.getElementById('reasoningBox').textContent = r.reasoning || '—';
+  const actionBox = document.getElementById('actionBox');
+  if(r.recommended_action){
+    actionBox.style.display = 'block';
+    actionBox.textContent = '→ ' + r.recommended_action;
+  }
+  drawOverlay(risk, r.person_count);
+  const densityStr = (r.density_score !== null && r.density_score !== undefined) ? r.density_score.toFixed(2) : '—';
+  logAdd('count=' + r.person_count + ' density=' + densityStr + ' risk=' + risk, risk);
+}
+
+function drawOverlay(risk, count){
+  resizeCanvas();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const colors = { low:'#3ecf8e', medium:'#e8b84b', high:'#e8493e' };
+  const color = colors[risk] || colors.low;
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2,2,canvas.width-4, canvas.height-4);
+
+  const zones = [
+    {x:0.05, y:0.55, w:0.25, h:0.4},
+    {x:0.38, y:0.4, w:0.28, h:0.55},
+    {x:0.7, y:0.5, w:0.25, h:0.45}
+  ];
+  ctx.font = '12px monospace';
+  zones.forEach((z, i) => {
+    const x = z.x*canvas.width, y = z.y*canvas.height, w = z.w*canvas.width, h = z.h*canvas.height;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.8;
+    ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.15;
+    ctx.fillRect(x,y,w,h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = color;
+    ctx.fillText('zone ' + (i+1), x+4, y+14);
+  });
+
+  ctx.fillStyle = color;
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('RISK: ' + risk.toUpperCase() + '  ·  count ≈ ' + (count ?? '—'), 10, canvas.height - 12);
+}
+
+function logAdd(msg, risk){
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  const time = new Date().toLocaleTimeString();
+  div.innerHTML = '<span class="t">' + time + '</span><span class="r-' + risk + '">' + msg + '</span>';
+  logEl.prepend(div);
+}
+
+logAdd('Console ready. Backend pre-configured. Load a video and click Start analysis.', 'low');
+</script>
+</body>
+</html>

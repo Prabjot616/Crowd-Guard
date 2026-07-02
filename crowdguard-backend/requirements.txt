@@ -1,0 +1,5 @@
+flask
+google-cloud-aiplatform
+psycopg2-binary
+gunicorn
+flask-cors
